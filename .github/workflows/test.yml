@@ -1,0 +1,29 @@
+# `test` is the check master requires: a change gets in only by a pull request that passed it. It runs on GitHub's own machines.
+name: test
+on:
+  pull_request:
+  push:
+    branches: [master]
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Stand-in Wi-Fi settings for the two development builds
+        run: 'printf "wifi_ssid: stand-in\nwifi_password: stand-in\n" > src/secrets.yaml'
+      - name: Accept every configuration
+        run: |
+          for f in src/*-dev.yaml src/*-webinstall.yaml; do
+            uv run --no-project --python 3.13 --with-requirements requirements-test.txt esphome config "$f" > /dev/null
+          done
+      - name: Build both firmwares
+        run: uv run --no-project --python 3.13 --with-requirements requirements-test.txt esphome compile src/water-softener-lite-webinstall.yaml src/water-softener-s3-webinstall.yaml

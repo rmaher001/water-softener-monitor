@@ -1,6 +1,6 @@
 ---
 name: release
-description: Full release pipeline for the water-softener ESPHome project — pre-flight safety gate (PII/dev-artifact scan), code review, compile S3+Lite, stage binaries, update manifests, commit, tag, push, publish GitHub release with auto-drafted notes, verify Pages deploy.
+description: Full release pipeline for the water-softener ESPHome project — pre-flight safety gate (PII/dev-artifact scan), code review, compile S3+Lite, stage binaries, update manifests, commit, pull request, tag, publish GitHub release with auto-drafted notes, verify Pages deploy.
 disable-model-invocation: false
 argument-hint: <version> [--variants s3,lite] [--dry-run]
 ---
@@ -27,15 +27,11 @@ Release a new version of the water-softener firmware end-to-end. User provides t
 ## Branch detection
 
 Before running, check `git branch --show-current`:
-- On `master`: master-direct release flow (build + commit + tag + push).
-- On any other branch: **stop and tell the user to merge first.** The project uses a no-PR workflow (Claude Code Desktop sandbox can't unlock keychain for GitHub API writes, so `gh pr create` won't work). Print:
-  ```
-  You're on branch <name>, not master.
-  The release pipeline only runs on master. To finalize:
-    git checkout master && git merge <name> && git push origin master
-  Then re-run /release <version>.
-  ```
-  Do NOT attempt `gh pr create` — it will fail with a 401 in this environment.
+- On `master`: `git pull --ff-only`, then `git switch -c release-<version>`. Every edit and the commit of step 8 are made there.
+- On `release-<version>` (a second try after a red check): go on.
+- On another branch: **stop and tell the user to merge first.** `master` takes no direct push: a change gets in
+  by a pull request (`gh pr create`, then `gh pr merge --auto --rebase`), which GitHub merges by itself when the
+  check `test` (`.github/workflows/test.yml`: it builds both firmwares) is green.
 
 ## Step 1 — Pre-flight safety gate (STOP on any failure)
 
@@ -193,7 +189,7 @@ Output a drafted release-notes block:
 - Behavior changes
 ```
 
-Save to `/tmp/release-notes-<version>.md` for use in step 10.
+Save to `/tmp/release-notes-<version>.md` for use in step 11.
 
 ## Step 8 — Release commit
 
@@ -203,6 +199,7 @@ git add \
   src/water-softener-<variant>-webinstall.yaml \        # for each variant
   src/water-softener-<variant>-core.yaml \              # for each variant (if header was bumped)
   docs/water-softener-monitor-<variant>-v<version>.bin \ # for each variant
+  docs/water-softener-monitor-<variant>-v<version>.ota.bin \ # for each variant
   docs/manifest-<variant>.json                          # for each variant
 git diff --staged --stat
 ```
@@ -216,26 +213,37 @@ Release <version> - <one-line summary from release notes>
 
 If dry-run: stop here, print what would happen.
 
-## Step 9 — Tags
+## Step 9 — Pull request
 
 ```bash
-git tag -a <version> -m "Release <version>"
-git tag -f latest        # force-move (this is the mutable release pointer)
+git push -u git@github.com:rmaher001/water-softener-monitor.git release-<version>
+gh pr create --fill --head release-<version>
+gh pr merge release-<version> --auto --rebase
 ```
 
-**Master-direct only.** On a feature branch, skip tag creation — tags are applied after merge.
+If `gh` answers 401, open the pull request on github.com and choose "Enable auto-merge (rebase)" there.
 
-## Step 10 — Push to origin (always via SSH)
-
-Origin is HTTPS but the stored creds are keychain-locked in Claude Code Desktop. Push via SSH URL directly every time:
+Wait until it IS merged, not only until the check is green (the check `test` takes 10 to 40 minutes):
 
 ```bash
-git push git@github.com:rmaher001/water-softener-monitor.git master
+gh pr view release-<version> --json state,mergeCommit --jq '.state + " " + (.mergeCommit.oid // "")'   # until MERGED <sha>
+gh pr checks release-<version>                                                                         # "no checks" at first is normal
+```
+
+A red check: STOP. Fix it on the branch and do steps 4 to 8 again, because the binaries, their MD5 and the
+manifests were built from the unfixed source; then push again.
+
+## Step 10 — Tags
+
+Only after `MERGED`, and on the merged commit: the rebase gave it another SHA than the branch has.
+
+```bash
+git switch master && git pull --ff-only
+git tag -a <version> <merge-sha> -m "Release <version>"
+git tag -f latest <merge-sha>        # force-move (this is the mutable release pointer)
 git push git@github.com:rmaher001/water-softener-monitor.git <version>      # new annotated tag
 git push git@github.com:rmaher001/water-softener-monitor.git latest --force # move the 'latest' pointer
 ```
-
-Do NOT try `git push origin ...` first — it will fail with `errSecInteractionNotAllowed` and waste time. Do NOT change the stored remote either — the SSH URL is used ad-hoc.
 
 ## Step 11 — Publish GitHub Release (best-effort)
 
@@ -298,7 +306,7 @@ Next steps (user-driven — Claude does NOT flash devices):
 - S3 and Lite share `esphome.name: water-softener-monitor` — their compile outputs clobber each other in the build dir. Skill handles this by compiling serially and staging between.
 - **Never** run `esphome upload` or `esphome run`. `esphome compile` only. Firmware deployment is strictly user-driven per project CLAUDE.md.
 - `@latest` GitHub tag is what ESPHome Dashboard resolves for OTA — moving it is how existing devices get the update.
-- **No-PR workflow**: Claude Code Desktop can't unlock keychain, so GitHub API writes (`gh pr create`, `gh release create`) return 401. Git operations work fine via SSH. User merges feature branches into master manually before invoking this skill.
+- **Pull requests only**: `master` requires the check `test`, for admins too.
 - **SSH for all git pushes**: the origin remote is HTTPS (keychain-locked), but the SSH URL `git@github.com:rmaher001/water-softener-monitor.git` works. Skill uses SSH URL directly without modifying the stored remote.
 - **Two binaries per variant per release** (2.0.2+): `firmware.factory.bin` for fresh web installs, `firmware.ota.bin` for in-place HA update-entity OTAs. Both compiled in a single `esphome compile` pass; both must be published to `docs/` with versioned filenames. Manifest's `builds[0].parts[]` points at the factory bin; `builds[0].ota.path` points at the OTA bin.
 - **Manifest schema** combines ESP-Web-Tools (for web installer) and ESPHome `update.http_request` (for HA update entity) formats in the same JSON. `parts[]` = factory bin for fresh installs; `ota{}` = OTA bin + MD5 + release_url + summary for in-place OTA.
