@@ -585,3 +585,5 @@ esphome:
             call.set_effect("None");
             call.perform();
           }
+
+red_on_purpose: true
