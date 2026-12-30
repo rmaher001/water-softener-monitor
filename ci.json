@@ -1,0 +1,1 @@
+{"test": ["sh", "-c", "for f in src/*-webinstall.yaml; do uv run --no-project --python 3.13 --with-requirements requirements-test.txt esphome config $f > /dev/null || exit 1; done"], "deploy": "none"}
