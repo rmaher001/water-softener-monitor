@@ -150,6 +150,9 @@ When a softener regenerates, it consumes salt and the distance takes a small per
 - `src/water-softener-lite-dev.yaml` - ATOM Lite development/testing
 - `src/water-softener-s3-dev.yaml` - ATOM S3 development/testing
 
+`master` takes no direct push: open a pull request. It is merged when the check `test`
+(`.github/workflows/test.yml`, it builds both firmwares) is green.
+
 **Web Installer Files:**
 - `docs/firmware-lite.factory.bin` - ATOM Lite firmware binary
 - `docs/firmware-s3.factory.bin` - ATOM S3 firmware binary

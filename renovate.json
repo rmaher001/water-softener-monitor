@@ -1,0 +1,7 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "The check `test` builds the firmware with each new ESPHome",
+  "extends": [
+    "local>rmaher001/homelab-infra//renovate/tested"
+  ]
+}
