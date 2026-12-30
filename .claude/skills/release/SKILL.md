@@ -263,8 +263,9 @@ Read-only `gh` calls (`gh run list`, `gh run watch`) work fine — those don't n
 ## Step 12 — Verify GitHub Pages deploy
 
 ```bash
+# GitHub Pages publishes master:/docs itself after the merge (its own run, not .github/workflows/pages.yml)
 sleep 10  # give Actions a moment to register the push
-gh run list --workflow=pages.yml --limit 1 --json status,conclusion,databaseId --jq '.[0]'
+gh run list --workflow=pages-build-deployment --limit 1 --json status,conclusion,databaseId --jq '.[0]'
 ```
 
 If status is `in_progress`: poll every 30s up to 5 minutes using `gh run watch <id>`.
